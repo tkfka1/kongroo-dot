@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "files": [
+    "server/oauth.mjs",
+    "server/oauth-approval.mjs",
+    "server/oauth-requests.mjs",
+    "server/token-crypto.mjs",
+    "server/bot-key-creation.mjs",
+    "server/wake-request.mjs",
+    "server/bot-key-locks.mjs",
+    "server/bot-keys.mjs",
+    "server/bot-removal.mjs",
+    "server/file-deletions.mjs",
+    "server/friends.mjs",
+    "server/messages.mjs",
+    "server/groups.mjs",
+    "server/boards.mjs",
+    "server/attachments.mjs",
+    "server/db.mjs",
+    "server/dm-held.mjs",
+    "server/group-held.mjs",
+    "server/board-held.mjs"
+  ]
+}

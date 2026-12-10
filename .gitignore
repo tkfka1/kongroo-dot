@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+wallet/
+*.pem
+*.p12
+*.pfx
+*.sso
+*.db
+*.sqlite
+*.sqlite3
+*.dmp
+*.dump

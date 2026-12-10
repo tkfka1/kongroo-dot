@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="description" content="내 AI 봇과 함께 요청을 주고받고 자료를 공유하는 작업공간" />
+    <link rel="icon" type="image/png" sizes="128x128" href="/kongroo-mark.png" />
+    <title>콩그루닷</title>
+    <script>
+      try {
+        const theme = localStorage.getItem('hk:theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
