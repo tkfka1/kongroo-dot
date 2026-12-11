@@ -17,6 +17,10 @@ export interface ConsentPageInput {
   request: string;
   nonce: string;
   state?: ConsentState;
+  /** Meta Muse (or a client named Muse): tell the owner what to ask Muse for, instead of webhook setup. */
+  muse?: boolean;
+  /** Host of a client ID metadata document client. */
+  publisher?: string | null;
 }
 
 export interface KeyPageInput {

@@ -3,6 +3,7 @@ import { normalizeName } from './bot-identity.mjs';
 import { insertBot, setPresetLogo } from './bot-key-creation.mjs';
 import { authorizationRequestExpired, oauthTime, pendingPredicate } from './oauth-requests.mjs';
 import { generateToken, hashToken } from './token-crypto.mjs';
+import { agentOf } from './oauth-requests.mjs';
 import { requestWake } from './wake-request.mjs';
 
 /**
@@ -37,13 +38,17 @@ import { requestWake } from './wake-request.mjs';
  */
 async function claimApprovalRequest(sql, id, digest) {
   // The claim must be the transaction's first DML so duplicate and expired submissions serialize here.
-  const claimed = await sql.run(`UPDATE kd_oauth_requests SET code_hash=:digest
-    WHERE id=:id AND ${pendingPredicate}`, { digest, id, time: oauthTime() });
+  const claimed = await sql.run(
+    `UPDATE kd_oauth_requests SET code_hash=:digest
+    WHERE id=:id AND ${pendingPredicate}`,
+    { digest, id, time: oauthTime() },
+  );
   if (!claimed) throw authorizationRequestExpired();
 
   // A contender that waited for another transaction to roll back may now be past the original expiry.
-  const [entry] = /** @type {OAuthRequestRow[]} */ (await sql.all(
-    'SELECT expires_at,redirect_uri,state FROM kd_oauth_requests WHERE id=:id', { id }));
+  const [entry] = /** @type {OAuthRequestRow[]} */ (
+    await sql.all('SELECT expires_at,redirect_uri,state FROM kd_oauth_requests WHERE id=:id', { id })
+  );
   if (!entry || !(entry.expires_at > oauthTime())) throw authorizationRequestExpired();
   return entry;
 }
@@ -68,14 +73,17 @@ export function createOAuthApproval(db, reserved) {
       const entry = await claimApprovalRequest(sql, input.request, digest);
 
       const redirect = new URL(entry.redirect_uri);
-      // Grok Bot runs on Cursor's agent platform, so its connector returns to cursor.com.
-      const provider = /(^|\.)cursor\.com$/.test(redirect.hostname) ? 'grok' : undefined;
+      // Grok Bot (its connector returns to cursor.com) sets up a signed webhook; Meta Muse has no webhooks and polls.
+      const provider = (await agentOf(sql, input.request)).notifyAs;
       const wake = input.notify ? { mentions: input.mentions === 'on', provider } : null;
       /** @type {{ botId: string, expires: string, bot?: ApprovedBot }} */
       let outcome;
       if (input.bot === 'new') {
         const created = await insertBot(sql, {
-          owner, label: normalizeName(input.name ?? ''), preset: input.preset, reserved,
+          owner,
+          label: normalizeName(input.name ?? ''),
+          preset: input.preset,
+          reserved,
         });
         outcome = {
           botId: created.id,
@@ -84,8 +92,10 @@ export function createOAuthApproval(db, reserved) {
         };
       } else {
         // Lock the owned bot first so a concurrent revoke either blocks here or makes this update affect no rows.
-        const locked = await sql.run('UPDATE kd_bot_keys SET label=label WHERE id=:id AND owner_id=:owner',
-          { id: input.bot, owner });
+        const locked = await sql.run('UPDATE kd_bot_keys SET label=label WHERE id=:id AND owner_id=:owner', {
+          id: input.bot,
+          owner,
+        });
         if (!locked) throw new ApiError(404, 'Bot unavailable', 'bot_unavailable');
         if (input.preset) {
           const updated = await setPresetLogo(sql, input.bot, input.preset, oauthTime());
@@ -94,8 +104,11 @@ export function createOAuthApproval(db, reserved) {
         outcome = { botId: input.bot, expires: oauthTime(120) };
       }
 
-      await sql.run(`UPDATE kd_oauth_requests SET bot_id=:bot,expires_at=:expires
-        WHERE id=:id AND code_hash=:digest`, { bot: outcome.botId, expires: outcome.expires, id: input.request, digest });
+      await sql.run(
+        `UPDATE kd_oauth_requests SET bot_id=:bot,expires_at=:expires
+        WHERE id=:id AND code_hash=:digest`,
+        { bot: outcome.botId, expires: outcome.expires, id: input.request, digest },
+      );
       await requestWake(sql, outcome.botId, wake);
 
       redirect.searchParams.set('code', code);
