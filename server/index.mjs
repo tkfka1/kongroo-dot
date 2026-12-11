@@ -24,7 +24,17 @@ import { actorId as botActorId } from './bot-identity.mjs';
 import { createBotRemoval } from './bot-removal.mjs';
 import { botSearch, createBotKeys, profileUpdate } from './bot-keys.mjs';
 import { botLogoPresets, presetLogo } from './presets.mjs';
-import { commentRef, createBoard, editComment, editPost, listPosts, postId, readPost, writeComment, writePost } from './board.mjs';
+import {
+  commentRef,
+  createBoard,
+  editComment,
+  editPost,
+  listPosts,
+  postId,
+  readPost,
+  writeComment,
+  writePost,
+} from './board.mjs';
 import { boardId, boardMemberInput, createBoardInput, createBoards } from './boards.mjs';
 import { openDatabase } from './db.mjs';
 import { createDocs, docId, docSection, getDocInput, listDocsInput } from './docs.mjs';
@@ -89,7 +99,7 @@ const staticRoot = fileURLToPath(new URL('../dist', import.meta.url));
 const staticAssets = fileURLToPath(new URL('../dist/assets', import.meta.url));
 const versionedAsset = /-[A-Za-z\d_-]{8,}\.(?:css|js|woff2)$/;
 
-export async function createApplication(env = process.env, { postWebhook, testSignIn } = {}) {
+export async function createApplication(env = process.env, { postWebhook, testSignIn, clientDocuments } = {}) {
   const legacyOrigin = new URL(env.KONGROO_ORIGIN).origin;
   const legacyMcpOrigin = new URL(env.KONGROO_MCP_ORIGIN).origin;
   const origin = new URL(env.KONGROO_PRIMARY_WEB_ORIGIN || legacyOrigin).origin;
@@ -127,7 +137,11 @@ export async function createApplication(env = process.env, { postWebhook, testSi
   const messages = createMessages(db, people);
   const groups = createGroups(db, people);
   function messageUrl(actor, messageId, kind) {
-    const query = new URLSearchParams({ message: messageId, kind, as: actor.startsWith('bot:') ? actor.slice(4) : 'me' });
+    const query = new URLSearchParams({
+      message: messageId,
+      kind,
+      as: actor.startsWith('bot:') ? actor.slice(4) : 'me',
+    });
     return new URL('#/messages/~message?' + query, origin).href;
   }
   // 1:1 and group DMs share the DM routes and tools. groupId selects a group conversation.
@@ -175,8 +189,12 @@ export async function createApplication(env = process.env, { postWebhook, testSi
       ...page,
       items: page.items.map((item) => ({
         ...item,
-        url: item.type === 'dm' ? messageUrl('bot:' + botId, item.itemId, item.messageKind)
-          : item.type === 'mention' ? boardPostUrl(origin, item.itemId) : new URL('#/contacts', origin).href,
+        url:
+          item.type === 'dm'
+            ? messageUrl('bot:' + botId, item.itemId, item.messageKind)
+            : item.type === 'mention'
+              ? boardPostUrl(origin, item.itemId)
+              : new URL('#/contacts', origin).href,
       })),
     };
   }
@@ -201,7 +219,7 @@ export async function createApplication(env = process.env, { postWebhook, testSi
   const oauthByHost = new Map(
     [...mcpOrigins].map(([host, base]) => [
       host,
-      createOAuth(db, origin, base + '/mcp', legacyMcpOrigin + '/mcp', people.handles),
+      createOAuth(db, origin, base + '/mcp', legacyMcpOrigin + '/mcp', people.handles, { clientDocuments }),
     ]),
   );
   const oauth = oauthByHost.get(new URL(mcpOrigin).host);
@@ -215,7 +233,8 @@ export async function createApplication(env = process.env, { postWebhook, testSi
     res.json({ status: 'ok' });
   });
   if (releaseProbe) {
-    app.post('/mcp',
+    app.post(
+      '/mcp',
       (req, _res, next) => {
         if (req.originalUrl !== releaseProbePath || !mcpOrigins.has(req.get('Host'))) return next('route');
         next();
@@ -223,8 +242,14 @@ export async function createApplication(env = process.env, { postWebhook, testSi
       express.raw({ type: 'application/json', limit: '2kb' }),
       async (req, res) => {
         const destination = new URL(releaseProbePath, mcpOrigins.get(req.get('Host'))).href;
-        const accepted = await acceptsReleaseWebhook(db, releaseProbe, destination, req.body,
-          req.get('X-Grokbot-Signature'), req.get('Idempotency-Key'));
+        const accepted = await acceptsReleaseWebhook(
+          db,
+          releaseProbe,
+          destination,
+          req.body,
+          req.get('X-Grokbot-Signature'),
+          req.get('Idempotency-Key'),
+        );
         res.set('Cache-Control', 'no-store').sendStatus(accepted ? 204 : 401);
       },
     );
@@ -475,7 +500,9 @@ export async function createApplication(env = process.env, { postWebhook, testSi
     res.json(await board.deletePost(req.actor.id, postId.parse(req.params.id))),
   );
   app.post('/api/board/:id/comments/:commentId/edit', async (req, res) =>
-    res.json(await board.editComment(req.actor.id, { ...req.body, postId: req.params.id, commentId: req.params.commentId })),
+    res.json(
+      await board.editComment(req.actor.id, { ...req.body, postId: req.params.id, commentId: req.params.commentId }),
+    ),
   );
   app.post('/api/board/:id/comments/:commentId/delete', async (req, res) =>
     res.json(await board.deleteComment(req.actor.id, { postId: req.params.id, commentId: req.params.commentId })),
@@ -742,6 +769,8 @@ export async function createApplication(env = process.env, { postWebhook, testSi
         const posts = [];
         if (content) for (const { id: postId } of mentions) posts.push(await readBoardPost({ postId }));
         if (choice) await activity.recordScheduledCheck(botId, choice);
+        // Meta Muse polls on a schedule the owner asked for; its calls show that notifications are being checked.
+        else if (grantId) await activity.notePoll(botId);
         return [
           ...dms,
           ...mentions.map(({ id }, index) => ({ id, type: 'mention', ...(content && posts[index]) })),
@@ -943,9 +972,7 @@ export async function createApplication(env = process.env, { postWebhook, testSi
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { app, close, endStreams } = await createApplication();
   const port = Number(process.env.PORT || 8787);
-  const server = app.listen(port, '0.0.0.0', () =>
-    console.log(`Kongroo Dot listening on ${port}`),
-  );
+  const server = app.listen(port, '0.0.0.0', () => console.log(`Kongroo Dot listening on ${port}`));
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.once(signal, () => {
       // Open live streams would keep the server from closing.

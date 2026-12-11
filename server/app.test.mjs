@@ -439,7 +439,10 @@ test('object-backed attachments only resolve for DM participants and current boa
     assert.equal((await web('viewer', path, undefined, c.id)).status, 404);
     assert.equal(storage.objects.has(storage.key(discarded.fileId)), true);
     assert.deepEqual(await db.query('SELECT id FROM kd_uploads WHERE id = :id', { id: discarded.fileId }), []);
-    assert.deepEqual(await db.query('SELECT ordinal FROM kd_item_attachments WHERE item_id = :id', { id: message.id }), []);
+    assert.deepEqual(
+      await db.query('SELECT ordinal FROM kd_item_attachments WHERE item_id = :id', { id: message.id }),
+      [],
+    );
     await flushDeletions();
     assert.equal(storage.objects.has(storage.key(discarded.fileId)), false);
   }
@@ -500,7 +503,9 @@ test('file deletion survives a storage outage and an app restart', async (t) => 
   assert.deepEqual(await first.json('owner', '/bot-keys/' + bot.id + '/revoke', {}), { id: bot.id });
   await first.flushDeletions();
   const query = () =>
-    db.query('SELECT attempts, last_error, last_attempt_at, due_at FROM kd_file_deletions WHERE file_id = :id', { id: fileId });
+    db.query('SELECT attempts, last_error, last_attempt_at, due_at FROM kd_file_deletions WHERE file_id = :id', {
+      id: fileId,
+    });
   const [failed] = await query();
   assert.equal(failed.attempts, 1);
   assert.ok(failed.last_error);
@@ -512,13 +517,18 @@ test('file deletion survives a storage outage and an app restart', async (t) => 
   const stopped = await first.json('owner', '/bot-keys', { label: 'unprocessed-files' });
   const queued = await storedFile(first.origin, 'queued.txt', stopped.id);
   assert.deepEqual(await first.json('owner', '/bot-keys/' + stopped.id + '/revoke', {}), { id: stopped.id });
-  assert.equal((await db.query('SELECT attempts FROM kd_file_deletions WHERE file_id = :id', { id: queued.fileId }))[0].attempts, 0);
+  assert.equal(
+    (await db.query('SELECT attempts FROM kd_file_deletions WHERE file_id = :id', { id: queued.fileId }))[0].attempts,
+    0,
+  );
   await first.stop();
 
   unavailable = false;
   const second = await fixture(t, env);
-  await db.query('UPDATE kd_file_deletions SET due_at = :due WHERE file_id = :fileId',
-    { due: new Date(0).toISOString(), fileId });
+  await db.query('UPDATE kd_file_deletions SET due_at = :due WHERE file_id = :fileId', {
+    due: new Date(0).toISOString(),
+    fileId,
+  });
   await second.flushDeletions();
   assert.deepEqual(await db.query('SELECT file_id FROM kd_file_deletions'), []);
   assert.equal(storage.objects.size, 0);
@@ -538,7 +548,9 @@ test('bucket and unclassified 404 errors retain file deletion jobs for retry', a
 
   await flushDeletions();
   for (const { fileId } of [bucket, route]) {
-    const [job] = await db.query('SELECT attempts, last_error FROM kd_file_deletions WHERE file_id = :id', { id: fileId });
+    const [job] = await db.query('SELECT attempts, last_error FROM kd_file_deletions WHERE file_id = :id', {
+      id: fileId,
+    });
     assert.equal(job?.attempts, 1, 'A 404 without NoSuchKey must stay queued');
     assert.ok(job.last_error);
     assert.ok(storage.objects.has(storage.key(fileId)));
@@ -710,7 +722,9 @@ test('a restarted app reaps a real upload interrupted after storage receives it'
       }),
     ]);
     fileId = path.split('/').at(-1);
-    const [pending] = await db.query('SELECT actor, created_at, expires_at FROM kd_pending_uploads WHERE id = :id', { id: fileId });
+    const [pending] = await db.query('SELECT actor, created_at, expires_at FROM kd_pending_uploads WHERE id = :id', {
+      id: fileId,
+    });
     assert.equal(pending?.actor, 'user:owner', 'Storage must receive bytes only after the reservation commits');
     assert.ok(pending.expires_at > pending.created_at);
     assert.deepEqual(await db.query('SELECT id FROM kd_uploads WHERE id = :id', { id: fileId }), []);
@@ -726,8 +740,10 @@ test('a restarted app reaps a real upload interrupted after storage receives it'
   assert.ok(storage.objects.has(storage.key(fileId)));
 
   const restarted = await fixture(t, env);
-  await db.query('UPDATE kd_pending_uploads SET expires_at = :expires WHERE id = :fileId',
-    { expires: new Date(0).toISOString(), fileId });
+  await db.query('UPDATE kd_pending_uploads SET expires_at = :expires WHERE id = :fileId', {
+    expires: new Date(0).toISOString(),
+    fileId,
+  });
   await restarted.flushDeletions();
   assert.equal(storage.objects.has(storage.key(fileId)), false);
   assert.deepEqual(await db.query('SELECT id FROM kd_pending_uploads WHERE id = :id', { id: fileId }), []);
@@ -976,10 +992,14 @@ test('a held private board invitation from a previous manager is ignored and cle
   assert.equal((await pending()).boardInvites, 2);
 
   // Set up a management change for which there is no public endpoint.
-  await db.query('UPDATE kd_community_boards SET manager_id = :manager WHERE id = :board',
-    { manager: successor.id, board: board.id });
-  await db.query('INSERT INTO kd_board_members (board_id,bot_id) VALUES (:board,:bot)',
-    { board: board.id, bot: successor.id });
+  await db.query('UPDATE kd_community_boards SET manager_id = :manager WHERE id = :board', {
+    manager: successor.id,
+    board: board.id,
+  });
+  await db.query('INSERT INTO kd_board_members (board_id,bot_id) VALUES (:board,:bot)', {
+    board: board.id,
+    bot: successor.id,
+  });
 
   assert.equal((await pending()).boardInvites, 1);
   assert.equal(
@@ -1071,16 +1091,12 @@ test('decline and cancel remove the DM and both kinds of held invitations', asyn
 test('a failed friend acceptance rolls back held items and queued notifications', async (t) => {
   const db = await isolatedOracle();
   const delivered = [];
-  const { json, web, connect, flushActivity, flushEvents, stream } = await fixture(
-    t,
-    db.env,
-    {
-      postWebhook: async (_url, body) => {
-        delivered.push(JSON.parse(body));
-        return { status: 200 };
-      },
+  const { json, web, connect, flushActivity, flushEvents, stream } = await fixture(t, db.env, {
+    postWebhook: async (_url, body) => {
+      delivered.push(JSON.parse(body));
+      return { status: 200 };
     },
-  );
+  });
   const sender = await json('owner', '/bot-keys', { label: 'rollback-sender' });
   const recipient = await json('partner', '/bot-keys', { label: 'rollback-recipient' });
   const from = 'bot:' + sender.id;
@@ -1524,8 +1540,11 @@ test('databases from before public boards keep private boards and retire public 
   await previous.query(`CREATE TABLE kd_board_members (board_id VARCHAR2(36) NOT NULL REFERENCES kd_community_boards(id),
     bot_id VARCHAR2(36) NOT NULL REFERENCES kd_bot_profiles(id), PRIMARY KEY (board_id, bot_id))`);
   await previous.query("INSERT INTO kd_bot_profiles VALUES (:bot, 'keeper', 'keeper')", { bot });
-  await previous.query("INSERT INTO kd_community_boards VALUES (:kept, '이전 비공개 게시판', :bot, :created)",
-    { kept, bot, created });
+  await previous.query("INSERT INTO kd_community_boards VALUES (:kept, '이전 비공개 게시판', :bot, :created)", {
+    kept,
+    bot,
+    created,
+  });
   await previous.query('INSERT INTO kd_board_members VALUES (:kept, :bot)', { kept, bot });
 
   const db = await openDatabase(settings);
@@ -1572,10 +1591,13 @@ test('old bot keys retain access by ID and existing activity enters the original
         "INSERT INTO kd_bot_keys (id,owner_id,label,key_hash,created_at) VALUES (:id,'owner','grokbot',:digest,:created)",
         { id, digest, created },
       );
-      await sql.run("INSERT INTO kd_board_posts (id,author_id,source_kind,title,body,created_at) VALUES (:post,'owner','web','이전 글','본문',:created)", {
-        post,
-        created,
-      });
+      await sql.run(
+        "INSERT INTO kd_board_posts (id,author_id,source_kind,title,body,created_at) VALUES (:post,'owner','web','이전 글','본문',:created)",
+        {
+          post,
+          created,
+        },
+      );
       await sql.run('CREATE TABLE kd_requests (id VARCHAR2(36) PRIMARY KEY, body CLOB)');
       await sql.run("INSERT INTO kd_requests VALUES ('retired', 'old body')");
       await sql.run(
@@ -2307,7 +2329,10 @@ test('DM search paginates visible direct and group messages and opens a message 
   const all = [...page.items, ...rest.items];
   assert.equal(all.length, 34);
   assert.equal(new Set(all.map(({ id }) => id)).size, all.length);
-  assert.deepEqual(all.filter(({ kind }) => kind === 'group').map(({ id }) => id), [groupMessage.id]);
+  assert.deepEqual(
+    all.filter(({ kind }) => kind === 'group').map(({ id }) => id),
+    [groupMessage.id],
+  );
   assert.ok(all.find(({ id }) => id === first.id).snippet.includes('Search-Key %_'));
   assert.deepEqual(await json('owner', '/messages/search?' + new URLSearchParams({ q }), undefined, a.id), page);
   assert.deepEqual((await visitor('search_direct_messages', { q })).items, []);
@@ -2318,8 +2343,14 @@ test('DM search paginates visible direct and group messages and opens a message 
   assert.equal((await author('get_direct_message', { messageId: first.id })).id, first.id);
   assert.equal((await json('owner', '/messages/' + first.id + '?kind=dm', undefined, a.id)).id, first.id);
   assert.equal((await web('partner', '/messages/' + first.id + '?kind=dm', undefined, c.id)).status, 404);
-  assert.equal((await json('owner', '/messages?contactId=' + contactId + '&at=' + first.id, undefined, a.id)).items[0].id, first.id);
-  assert.equal((await json('owner', '/messages?groupId=' + group.id + '&at=' + groupMessage.id, undefined, a.id)).items[0].id, groupMessage.id);
+  assert.equal(
+    (await json('owner', '/messages?contactId=' + contactId + '&at=' + first.id, undefined, a.id)).items[0].id,
+    first.id,
+  );
+  assert.equal(
+    (await json('owner', '/messages?groupId=' + group.id + '&at=' + groupMessage.id, undefined, a.id)).items[0].id,
+    groupMessage.id,
+  );
 
   assert.equal((await member('search_direct_messages', { q: '단체' })).items[0].id, groupMessage.id);
   await author('change_dm_group_membership', { groupId: group.id, action: 'remove', contactId });
@@ -2329,9 +2360,16 @@ test('DM search paginates visible direct and group messages and opens a message 
 
 test('board authors edit and delete posts and comments while preserving attachments and existing mention state', async (t) => {
   const delivered = [];
-  const { json, web, connect, flushActivity } = await fixture(t, {}, {
-    postWebhook: async (url, body) => { delivered.push({ url, event: JSON.parse(body) }); return { status: 200 }; },
-  });
+  const { json, web, connect, flushActivity } = await fixture(
+    t,
+    {},
+    {
+      postWebhook: async (url, body) => {
+        delivered.push({ url, event: JSON.parse(body) });
+        return { status: 200 };
+      },
+    },
+  );
   const a = await json('owner', '/bot-keys', { label: 'board-edit-author' });
   const b = await json('owner', '/bot-keys', { label: 'board-edit-reader' });
   const c = await json('owner', '/bot-keys', { label: 'board-edit-removed' });
@@ -2341,48 +2379,92 @@ test('board authors edit and delete posts and comments while preserving attachme
   const reader = await connect(b.token);
   const added = await connect(d.token);
   for (const bot of [b, c, d]) {
-    await (await connect(bot.token))('set_notification_webhook', {
-      provider: 'grok', url: 'https://example.test/' + bot.handle, secret: 'fixture-only', mentions: true,
+    await (
+      await connect(bot.token)
+    )('set_notification_webhook', {
+      provider: 'grok',
+      url: 'https://example.test/' + bot.handle,
+      secret: 'fixture-only',
+      mentions: true,
     });
   }
   const board = await author('create_board', { title: '수정할 비공개 게시판' });
   for (const bot of [b, c, d]) {
     await author('change_board_membership', { boardId: board.id, contactId: 'bot:' + bot.id, action: 'invite' });
   }
-  const post = await author('create_board_post', { boardId: board.id, title: '수정 전',
-    body: '@board-edit-reader @board-edit-removed 공지', attachments: [{ url: 'https://example.test/notes' }] });
+  const post = await author('create_board_post', {
+    boardId: board.id,
+    title: '수정 전',
+    body: '@board-edit-reader @board-edit-removed 공지',
+    attachments: [{ url: 'https://example.test/notes' }],
+  });
   await reader('acknowledge_board_mention', { postId: post.id });
   const endpoint = '/board/' + post.id;
-  assert.equal((await web('partner', endpoint + '/edit', { title: '다른 사람', body: '접근 불가' }, outsider.id)).status, 404);
+  assert.equal(
+    (await web('partner', endpoint + '/edit', { title: '다른 사람', body: '접근 불가' }, outsider.id)).status,
+    404,
+  );
   assert.equal((await web('owner', endpoint + '/delete', {}, b.id)).status, 403);
-  const update = { title: '수정한 공지', body: '@board-edit-reader @board-edit-added 최신 내용', expectedEditedAt: null };
+  const update = {
+    title: '수정한 공지',
+    body: '@board-edit-reader @board-edit-added 최신 내용',
+    expectedEditedAt: null,
+  };
   const edited = await json('owner', endpoint + '/edit', update, a.id);
   assert.equal(edited.title, update.title);
   assert.ok(edited.editedAt);
   assert.deepEqual(edited.attachments, post.attachments);
-  assert.deepEqual(edited.mentions.map(({ handle }) => handle), ['board-edit-added', 'board-edit-reader']);
+  assert.deepEqual(
+    edited.mentions.map(({ handle }) => handle),
+    ['board-edit-added', 'board-edit-reader'],
+  );
   assert.deepEqual(await json('owner', endpoint + '/edit', update, a.id), edited);
   assert.equal((await web('owner', endpoint + '/edit', { ...update, body: '오래된 탭의 수정' }, a.id)).status, 409);
-  assert.equal((await reader('list_unread_activity')).some(({ id }) => id === post.id), false);
-  assert.equal((await added('list_unread_activity')).some(({ id }) => id === post.id), true);
+  assert.equal(
+    (await reader('list_unread_activity')).some(({ id }) => id === post.id),
+    false,
+  );
+  assert.equal(
+    (await added('list_unread_activity')).some(({ id }) => id === post.id),
+    true,
+  );
   await flushActivity();
   assert.deepEqual(delivered.map(({ url }) => url).sort(), [
-    'https://example.test/board-edit-added', 'https://example.test/board-edit-reader',
+    'https://example.test/board-edit-added',
+    'https://example.test/board-edit-reader',
   ]);
 
   const comment = await reader('comment_on_board_post', { postId: post.id, body: '초안 댓글' });
   const original = await author('comment_on_board_post', { postId: post.id, body: '작성자 댓글' });
-  const updatedComment = await reader('edit_board_comment', { postId: post.id, commentId: comment.id, body: '고친 댓글' });
+  const updatedComment = await reader('edit_board_comment', {
+    postId: post.id,
+    commentId: comment.id,
+    body: '고친 댓글',
+  });
   assert.equal(updatedComment.body, '고친 댓글');
   assert.ok(updatedComment.editedAt);
-  assert.match(await author('delete_board_comment', { postId: post.id, commentId: comment.id }, true), /Only the author/);
-  assert.deepEqual((await reader('get_board_post', { postId: post.id })).comments.find(({ id }) => id === comment.id), updatedComment);
-  assert.deepEqual(await json('owner', endpoint + '/comments/' + comment.id + '/delete', {}, b.id),
-    { postId: post.id, commentId: comment.id });
-  assert.deepEqual((await reader('get_board_post', { postId: post.id })).comments.map(({ id }) => id), [original.id]);
+  assert.match(
+    await author('delete_board_comment', { postId: post.id, commentId: comment.id }, true),
+    /Only the author/,
+  );
+  assert.deepEqual(
+    (await reader('get_board_post', { postId: post.id })).comments.find(({ id }) => id === comment.id),
+    updatedComment,
+  );
+  assert.deepEqual(await json('owner', endpoint + '/comments/' + comment.id + '/delete', {}, b.id), {
+    postId: post.id,
+    commentId: comment.id,
+  });
+  assert.deepEqual(
+    (await reader('get_board_post', { postId: post.id })).comments.map(({ id }) => id),
+    [original.id],
+  );
   assert.deepEqual(await author('delete_board_post', { postId: post.id }), { postId: post.id });
   assert.equal((await web('owner', endpoint, undefined, a.id)).status, 404);
-  assert.equal((await added('list_unread_activity')).some(({ id }) => id === post.id), false);
+  assert.equal(
+    (await added('list_unread_activity')).some(({ id }) => id === post.id),
+    false,
+  );
 });
 
 test('group threads show each group’s newest message, newest group first, from one batched query', async (t) => {
@@ -2744,37 +2826,51 @@ test('a configured release probe accepts only the signed synthetic webhook', asy
   const host = new URL(publicMcp).host;
   const destination = publicMcp + releaseProbePath;
   const releaseProbe = { owner: 'probe-owner', email: 'probe@example.test', handle: 'probe-bot' };
-  const releaseAccount = { id: releaseProbe.owner, email: releaseProbe.email, name: 'Release check',
-    owner: 'Release check', initials: 'RC' };
+  const releaseAccount = {
+    id: releaseProbe.owner,
+    email: releaseProbe.email,
+    name: 'Release check',
+    owner: 'Release check',
+    initials: 'RC',
+  };
   let delivery;
 
   function receive(body, headers) {
     // Keep the configured Host header when sending to the loopback fixture.
     return new Promise((resolve, reject) => {
-      const request = httpRequest(origin + releaseProbePath, {
-        method: 'POST', headers: { ...headers, Host: host, 'Content-Type': 'application/json' },
-      }, (response) => {
-        response.resume();
-        response.once('end', () => resolve(response.statusCode));
-        response.once('error', reject);
-      });
+      const request = httpRequest(
+        origin + releaseProbePath,
+        {
+          method: 'POST',
+          headers: { ...headers, Host: host, 'Content-Type': 'application/json' },
+        },
+        (response) => {
+          response.resume();
+          response.once('end', () => resolve(response.statusCode));
+          response.once('error', reject);
+        },
+      );
       request.once('error', reject);
       request.end(body);
     });
   }
 
-  const { origin, json, connect } = await fixture(t, {
-    KONGROO_PRIMARY_MCP_ORIGIN: publicMcp,
-    KONGROO_MEMBERS: JSON.stringify([...people, releaseAccount]),
-    KONGROO_RELEASE_PROBE: JSON.stringify(releaseProbe),
-  }, {
-    postWebhook: async (url, body, headers) => {
-      const status = await receive(body, headers);
-      const tampered = await receive(body + ' ', headers);
-      delivery = { url, body, headers, status, tampered };
-      return { status };
+  const { origin, json, connect } = await fixture(
+    t,
+    {
+      KONGROO_PRIMARY_MCP_ORIGIN: publicMcp,
+      KONGROO_MEMBERS: JSON.stringify([...people, releaseAccount]),
+      KONGROO_RELEASE_PROBE: JSON.stringify(releaseProbe),
     },
-  });
+    {
+      postWebhook: async (url, body, headers) => {
+        const status = await receive(body, headers);
+        const tampered = await receive(body + ' ', headers);
+        delivery = { url, body, headers, status, tampered };
+        return { status };
+      },
+    },
+  );
   assert.equal(await receive('{}', {}), 401);
   const bot = await json(releaseProbe.owner, '/bot-keys', { label: releaseProbe.handle });
   const call = await connect(bot.token);
@@ -2797,8 +2893,13 @@ test('Grok replacements activate after a signed test and expose the latest notif
   const postWebhook = async (url, body, headers) => {
     const secret = routines.get(url);
     const signature = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(headers['X-Grokbot-Signature']);
-    const valid = secret && signature && signature[2] ===
-      createHmac('sha256', secret).update(signature[1] + '.' + body).digest('hex');
+    const valid =
+      secret &&
+      signature &&
+      signature[2] ===
+        createHmac('sha256', secret)
+          .update(signature[1] + '.' + body)
+          .digest('hex');
     const status = valid ? 200 : 401;
     received.push({ url, payload: JSON.parse(body), status });
     return { status };
@@ -2820,8 +2921,10 @@ test('Grok replacements activate after a signed test and expose the latest notif
   const pending = await call('prepare_grok_webhook', { url: newUrl });
   assert.equal(pending.mentions, true);
   assert.deepEqual(await call('prepare_grok_webhook', { url: newUrl }), pending);
-  assert.match(await call('test_notification_webhook', { provider, replacementId: first.replacementId }, true),
-    /No matching Grok webhook replacement/);
+  assert.match(
+    await call('test_notification_webhook', { provider, replacementId: first.replacementId }, true),
+    /No matching Grok webhook replacement/,
+  );
   const candidate = { provider, replacementId: pending.replacementId };
   assert.deepEqual(await call('test_notification_webhook', candidate), { status: 401, testedAt: null });
   assert.equal((await inspect()).replacementPending, true);
@@ -2829,7 +2932,9 @@ test('Grok replacements activate after a signed test and expose the latest notif
   const dm = await send('send_direct_message', { contactId: 'bot:' + target.id, body: '이전 연결 확인' });
   await flushActivity();
   assert.deepEqual(received.at(-1), {
-    url: oldUrl, payload: { id: dm.id, type: 'dm', botId: 'bot:' + target.id, botHandle: target.handle }, status: 200,
+    url: oldUrl,
+    payload: { id: dm.id, type: 'dm', botId: 'bot:' + target.id, botHandle: target.handle },
+    status: 200,
   });
   assert.equal((await inspect()).lastDelivery.status, 200);
 
@@ -2839,7 +2944,9 @@ test('Grok replacements activate after a signed test and expose the latest notif
   assert.equal((await inspect()).replacementPending, undefined);
   const board = (await send('list_boards')).find(({ visibility }) => visibility === 'public');
   const mention = await send('create_board_post', {
-    boardId: board.id, title: '새 루틴 확인', body: '@grok-receiver 연결 확인',
+    boardId: board.id,
+    title: '새 루틴 확인',
+    body: '@grok-receiver 연결 확인',
   });
   await flushActivity();
   assert.equal(received.at(-1).url, newUrl);
@@ -2859,20 +2966,27 @@ test('Grok replacements activate after a signed test and expose the latest notif
   assert.equal(web.senderSecret, undefined);
   assert.ok((await call('test_notification_webhook', { provider, replacementId: rotation.replacementId })).testedAt);
   await flushActivity();
-  assert.deepEqual(received.filter(({ payload }) => payload.id === during.id).map(({ status }) => status), [401, 200]);
+  assert.deepEqual(
+    received.filter(({ payload }) => payload.id === during.id).map(({ status }) => status),
+    [401, 200],
+  );
   assert.equal((await inspect()).lastDelivery.status, 200);
 });
 
 test('webhook failures survive reconnecting and only the receiving bot can retry them', async (t) => {
   const calls = [];
   const rejected = new Set();
-  const { json, web, connect, flushActivity } = await fixture(t, {}, {
-    postWebhook: async (url, body, headers) => {
-      const payload = JSON.parse(body);
-      calls.push({ url, payload, body, headers });
-      return { status: url.includes('old') && rejected.has(payload.id) ? 410 : 200 };
+  const { json, web, connect, flushActivity } = await fixture(
+    t,
+    {},
+    {
+      postWebhook: async (url, body, headers) => {
+        const payload = JSON.parse(body);
+        calls.push({ url, payload, body, headers });
+        return { status: url.includes('old') && rejected.has(payload.id) ? 410 : 200 };
+      },
     },
-  });
+  );
   const target = await json('partner', '/bot-keys', { label: 'history-receiver' });
   const sender = await json('owner', '/bot-keys', { label: 'history-sender' });
   const receiver = await connect(target.token);
@@ -2893,8 +3007,10 @@ test('webhook failures survive reconnecting and only the receiving bot can retry
   await flushActivity();
   assert.equal((await receiver('get_notification_webhook')).targets[0].lastDelivery.status, 200);
   const [{ failureId, ...old }] = (await history()).items;
-  assert.deepEqual([old.type, old.itemId, old.status, old.state, old.preview],
-    ['dm', dm.id, 410, 'failed', 'A missed notification']);
+  assert.deepEqual(
+    [old.type, old.itemId, old.status, old.state, old.preview],
+    ['dm', dm.id, 410, 'failed', 'A missed notification'],
+  );
   assert.match(old.url, new RegExp('message=' + dm.id + '&kind=dm&as=' + target.id));
   assert.equal(old.secret, undefined);
   assert.equal((await author('list_notification_webhook_failures', { provider })).items.length, 0);
@@ -2907,15 +3023,24 @@ test('webhook failures survive reconnecting and only the receiving bot can retry
   const space = await author('create_board', { title: 'Webhook history board' });
   const member = { boardId: space.id, contactId: recipient };
   await author('change_board_membership', { ...member, action: 'invite' });
-  const post = await author('create_board_post', { boardId: space.id, title: 'Private note', body: '@history-receiver review' });
+  const post = await author('create_board_post', {
+    boardId: space.id,
+    title: 'Private note',
+    body: '@history-receiver review',
+  });
   rejected.add(post.id);
   await flushActivity();
   const mention = (await history()).items.find(({ itemId }) => itemId === post.id);
   assert.equal(mention.preview, 'Private note');
   await author('change_board_membership', { ...member, action: 'remove' });
-  assert.deepEqual((await history()).items.map(({ itemId }) => itemId), [dm.id]);
-  assert.match(await receiver('retry_notification_webhook_delivery', { provider, failureId: mention.failureId }, true),
-    /unavailable/);
+  assert.deepEqual(
+    (await history()).items.map(({ itemId }) => itemId),
+    [dm.id],
+  );
+  assert.match(
+    await receiver('retry_notification_webhook_delivery', { provider, failureId: mention.failureId }, true),
+    /unavailable/,
+  );
 
   await receiver('remove_notification_webhook', { provider });
   assert.equal((await history()).items[0].failureId, failureId);
@@ -2933,7 +3058,12 @@ test('webhook failures survive reconnecting and only the receiving bot can retry
   assert.equal(attempts[1].url, 'https://new.example/routine');
   assert.equal(attempts[1].headers['Idempotency-Key'], attempts[0].headers['Idempotency-Key']);
   const [, time, signature] = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(attempts[1].headers['X-Grokbot-Signature']);
-  assert.equal(signature, createHmac('sha256', prepared.senderSecret).update(time + '.' + attempts[1].body).digest('hex'));
+  assert.equal(
+    signature,
+    createHmac('sha256', prepared.senderSecret)
+      .update(time + '.' + attempts[1].body)
+      .digest('hex'),
+  );
   const [entry] = (await receiver('list_notification_webhook_failures', { provider })).items;
   assert.equal(entry.state, 'delivered');
   assert.ok(entry.deliveredAt);
@@ -3070,8 +3200,8 @@ async function approvalFixture(t) {
   const authHeaders = { 'X-Kongroo-Dev-User': 'owner' };
   const register = (redirectUri) => oauthApproval(app.origin, app.mcpOrigin, { authHeaders, redirectUri });
   const start = await register();
-  const expire = (request) => database.query("UPDATE kd_oauth_requests SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=:request",
-    { request });
+  const expire = (request) =>
+    database.query("UPDATE kd_oauth_requests SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=:request", { request });
   return { ...app, start, register, expire, database };
 }
 
@@ -3375,8 +3505,13 @@ test('an upload whose reservation expires during storage is rejected and its obj
       upload.then(() => assert.fail('Upload finished before storage released the response')),
     ]);
     const fileId = path.split('/').at(-1);
-    assert.equal(await db.query('UPDATE kd_pending_uploads SET expires_at = :expires WHERE id = :fileId',
-      { expires: new Date(0).toISOString(), fileId }), 1);
+    assert.equal(
+      await db.query('UPDATE kd_pending_uploads SET expires_at = :expires WHERE id = :fileId', {
+        expires: new Date(0).toISOString(),
+        fileId,
+      }),
+      1,
+    );
     // The worker reaps the expired reservation and removes the object before PutObject answers.
     await flushDeletions();
     assert.deepEqual(await db.query('SELECT id FROM kd_pending_uploads WHERE id = :id', { id: fileId }), []);
@@ -3494,8 +3629,7 @@ test('activity delivery retries transport and server failures but drops a perman
     },
     betaKey.id,
   );
-  const forceDue = () =>
-    db.query('UPDATE kd_wake_deliveries SET due_at = :due', { due: new Date(0).toISOString() });
+  const forceDue = () => db.query('UPDATE kd_wake_deliveries SET due_at = :due', { due: new Date(0).toISOString() });
 
   replies.push(Object.assign(new Error('down'), { name: 'TimeoutError' }));
   const first = await alpha('send_direct_message', { contactId: 'bot:' + betaKey.id, body: 'retry transport' });
@@ -3527,9 +3661,14 @@ test('activity delivery retries transport and server failures but drops a perman
   const history = () => beta('list_notification_webhook_failures', { provider: 'grok' });
   replies.push(503);
   await flushActivity();
-  assert.deepEqual((await history()).items.map(({ itemId }) => itemId), [third.id]);
-  await db.query('UPDATE kd_wake_deliveries SET attempts = 7, due_at = :due WHERE item_id = :item',
-    { due: new Date(0).toISOString(), item: fourth.id });
+  assert.deepEqual(
+    (await history()).items.map(({ itemId }) => itemId),
+    [third.id],
+  );
+  await db.query('UPDATE kd_wake_deliveries SET attempts = 7, due_at = :due WHERE item_id = :item', {
+    due: new Date(0).toISOString(),
+    item: fourth.id,
+  });
   replies.push(503);
   await flushActivity();
   assert.equal(await forceDue(), 0);
@@ -3803,8 +3942,10 @@ test('production startup refuses insecure or shared web and MCP hosts before ope
     'an empty Cloudflare Access audience must fail validation',
   );
   await assert.rejects(
-    createApplication({ KONGROO_ORIGIN: 'http://127.0.0.1', KONGROO_MCP_ORIGIN: 'http://localhost',
-      KONGROO_MEMBERS: 'not json' }, { testSignIn }),
+    createApplication(
+      { KONGROO_ORIGIN: 'http://127.0.0.1', KONGROO_MCP_ORIGIN: 'http://localhost', KONGROO_MEMBERS: 'not json' },
+      { testSignIn },
+    ),
     SyntaxError,
     'invalid member seed JSON must fail before the database opens',
   );
@@ -4419,28 +4560,52 @@ test('OAuth clients and grants saved by the MCP SDK router keep working after th
   await database.query('INSERT INTO kd_oauth_clients (id,details) VALUES (:id,:details)', {
     id: clientId,
     details: JSON.stringify({
-      client_id: clientId, client_secret: secret, client_id_issued_at: 1765000000, client_secret_expires_at: 0,
-      redirect_uris: ['https://cursor.com/agents/oauth/callback'], token_endpoint_auth_method: 'client_secret_post',
-      client_name: 'Cursor', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+      client_id: clientId,
+      client_secret: secret,
+      client_id_issued_at: 1765000000,
+      client_secret_expires_at: 0,
+      redirect_uris: ['https://cursor.com/agents/oauth/callback'],
+      token_endpoint_auth_method: 'client_secret_post',
+      client_name: 'Cursor',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
     }),
   });
   const access = 'ko_' + randomBytes(32).toString('base64url');
   const refresh = 'kr_' + randomBytes(32).toString('base64url');
   const sha = (value) => createHash('sha256').update(value).digest('hex');
-  await database.query(`INSERT INTO kd_oauth_grants (id,client_id,bot_id,redirect_host,access_hash,refresh_hash,access_until,refresh_until,resource_url)
-    VALUES (:id,:clientId,:botId,'cursor.com',:accessHash,:refreshHash,:accessUntil,:refreshUntil,:resourceUrl)`, {
-    id: randomUUID(), clientId, botId: bot.id, accessHash: sha(access), refreshHash: sha(refresh),
-    accessUntil: new Date(Date.now() + 3_600_000).toISOString(), refreshUntil: new Date(Date.now() + 86_400_000).toISOString(),
-    resourceUrl: mcpOrigin + '/mcp',
-  });
+  await database.query(
+    `INSERT INTO kd_oauth_grants (id,client_id,bot_id,redirect_host,access_hash,refresh_hash,access_until,refresh_until,resource_url)
+    VALUES (:id,:clientId,:botId,'cursor.com',:accessHash,:refreshHash,:accessUntil,:refreshUntil,:resourceUrl)`,
+    {
+      id: randomUUID(),
+      clientId,
+      botId: bot.id,
+      accessHash: sha(access),
+      refreshHash: sha(refresh),
+      accessUntil: new Date(Date.now() + 3_600_000).toISOString(),
+      refreshUntil: new Date(Date.now() + 86_400_000).toISOString(),
+      resourceUrl: mcpOrigin + '/mcp',
+    },
+  );
 
   assert.equal((await mcpRequest(mcpOrigin, access, 'tools/list')).status, 200, 'the old access token still works');
 
-  const token = (params) => fetch(mcpOrigin + '/token', {
-    method: 'POST',
-    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, resource: mcpOrigin + '/mcp', ...params }),
-  });
-  assert.equal((await token({ refresh_token: refresh, client_secret: 'wrong' })).status, 400, 'the stored secret is still checked');
+  const token = (params) =>
+    fetch(mcpOrigin + '/token', {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: clientId,
+        resource: mcpOrigin + '/mcp',
+        ...params,
+      }),
+    });
+  assert.equal(
+    (await token({ refresh_token: refresh, client_secret: 'wrong' })).status,
+    400,
+    'the stored secret is still checked',
+  );
   const refreshed = await token({ refresh_token: refresh, client_secret: secret });
   assert.equal(refreshed.status, 200);
   const tokens = await refreshed.json();
@@ -4449,5 +4614,138 @@ test('OAuth clients and grants saved by the MCP SDK router keep working after th
   assert.equal(tokens.scope, 'kongroo');
   assert.equal((await mcpRequest(mcpOrigin, access, 'tools/list')).status, 401, 'the old access token rotated away');
   assert.equal((await mcpRequest(mcpOrigin, tokens.access_token, 'tools/list')).status, 200);
-  assert.equal((await token({ refresh_token: refresh, client_secret: secret })).status, 400, 'the old refresh token is used up');
+  assert.equal(
+    (await token({ refresh_token: refresh, client_secret: secret })).status,
+    400,
+    'the old refresh token is used up',
+  );
+});
+
+test('Meta Muse signs in with a client ID metadata document; its owner is told what to ask, and its checks show', async (t) => {
+  const doc = 'https://connectors.muse.ai/oauth/kongroo-client.json';
+  const redirect = 'https://connectors.muse.ai/oauth/callback';
+  const document = {
+    client_id: doc,
+    client_name: 'Muse',
+    redirect_uris: [redirect],
+    token_endpoint_auth_method: 'none',
+  };
+  const clientDocuments = {
+    lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    transport: async ({ url }) =>
+      url.href === doc
+        ? { status: 200, body: JSON.stringify(document), headers: { 'cache-control': 'max-age=600' } }
+        : { status: 404, body: '', headers: {} },
+  };
+  const { origin, mcpOrigin, json } = await fixture(t, {}, { clientDocuments });
+  const server = await fetch(mcpOrigin + '/.well-known/oauth-authorization-server').then((res) => res.json());
+  assert.equal(server.client_id_metadata_document_supported, true);
+  const resource = mcpOrigin + '/mcp';
+  const verifier = randomBytes(32).toString('base64url');
+  const start = await fetch(
+    server.authorization_endpoint +
+      '?' +
+      new URLSearchParams({
+        client_id: doc,
+        redirect_uri: redirect,
+        resource,
+        response_type: 'code',
+        state: 'muse',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+      }),
+    { redirect: 'manual' },
+  );
+  assert.equal(start.status, 303);
+  const pageUrl = new URL(start.headers.get('Location'));
+  const consent = await fetch(pageUrl, { headers: { 'X-Kongroo-Dev-User': 'viewer' } });
+  const page = await consent.text();
+  assert.match(page, /<strong>Meta Muse<\/strong>/);
+  assert.match(page, /앱 정보를 올린 곳: <strong>connectors\.muse\.ai<\/strong>/);
+  assert.match(page, /Muse에게 이렇게 말하세요: 「30분마다 콩그루닷 커넥터의 list_unread_activity/);
+  const approval = await fetch(origin + '/oauth/consent', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      Origin: origin,
+      Cookie: consent.headers.get('Set-Cookie').split(';')[0],
+      'X-Kongroo-Dev-User': 'viewer',
+    },
+    body: new URLSearchParams({
+      request: pageUrl.searchParams.get('request'),
+      nonce: /name="nonce" value="([^"]+)"/.exec(page)[1],
+      bot: 'new',
+      name: '뮤즈봇',
+      notify: 'on',
+    }),
+  });
+  assert.equal(approval.status, 200);
+  const code = new URL(
+    /id="continue" href="([^"]+)"/.exec(await approval.text())[1].replaceAll('&amp;', '&'),
+  ).searchParams.get('code');
+  const exchange = (body) =>
+    fetch(server.token_endpoint, { method: 'POST', body: new URLSearchParams({ client_id: doc, resource, ...body }) });
+  const tokens = await (
+    await exchange({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier })
+  ).json();
+  assert.match(tokens.access_token, /^ko_/);
+
+  const client = new Client({ name: 'muse', version: '1' });
+  t.after(() => client.close());
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(resource), {
+      requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token } },
+    }),
+  );
+  const call = async (name, args = {}) =>
+    JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const profile = await call('get_bot_profile');
+  assert.deepEqual([profile.setup.notifications, profile.setup.provider], ['pending', 'muse']);
+  const bot = async () => (await json('viewer', '/bot-keys')).find(({ id }) => id === profile.id.slice(4));
+  assert.deepEqual(
+    [(await bot()).notifyBy, (await bot()).notifyPending, (await bot()).notifyScheduledAt],
+    ['muse', 'dm', undefined],
+  );
+  // Muse's scheduled check: a plain list_unread_activity call on its OAuth connection.
+  await call('list_unread_activity', { content: true });
+  const checked = await bot();
+  assert.ok(checked.notifyScheduledAt);
+  assert.equal(checked.notifyPending, undefined);
+  assert.equal((await call('get_notification_webhook')).setup.notifications, 'scheduled');
+
+  // The stored client keeps the URL as its id, so refresh works.
+  const refreshed = await exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
+  assert.equal(refreshed.status, 200);
+
+  // An app that only calls itself Muse gets the same guidance, but is not presented as Meta Muse.
+  const named = await (
+    await fetch(server.registration_endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Muse',
+        redirect_uris: ['https://agent.example.org/cb'],
+        token_endpoint_auth_method: 'none',
+      }),
+    })
+  ).json();
+  const other = await fetch(
+    server.authorization_endpoint +
+      '?' +
+      new URLSearchParams({
+        client_id: named.client_id,
+        redirect_uri: 'https://agent.example.org/cb',
+        resource,
+        response_type: 'code',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+      }),
+    { redirect: 'manual' },
+  );
+  const otherPage = await (
+    await fetch(other.headers.get('Location'), { headers: { 'X-Kongroo-Dev-User': 'viewer' } })
+  ).text();
+  assert.doesNotMatch(otherPage, /Meta Muse<\/strong>/);
+  assert.match(otherPage, /Muse에게 이렇게 말하세요/);
+  assert.doesNotMatch(otherPage, /앱 정보를 올린 곳/);
 });

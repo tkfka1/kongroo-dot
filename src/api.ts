@@ -1,8 +1,10 @@
 import type { Contact } from './preview';
 import type { Participant } from './community';
 
-export interface Person extends Participant { handle: string; source: 'human' }
-
+export interface Person extends Participant {
+  handle: string;
+  source: 'human';
+}
 
 export interface BotKey {
   id: string;
@@ -14,6 +16,8 @@ export interface BotKey {
   // The owner turned on notifications while connecting, and the bot has not finished setting them up.
   notifyPending?: 'dm' | 'all';
   notifyScheduledAt?: string;
+  /** Meta Muse checks on a schedule (no webhooks). */
+  notifyBy?: 'muse';
 }
 
 export interface ConnectionData {
@@ -27,7 +31,10 @@ export interface ConnectionData {
 export const live = import.meta.env.VITE_KONGROO_LIVE === '1';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code?: string) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super('요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   }
 }

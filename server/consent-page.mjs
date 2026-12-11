@@ -1,10 +1,20 @@
+import { MUSE_REQUEST } from './oauth-requests.mjs';
 // HTML for the OAuth approval pages. They are served without the web app, so they carry their own styles.
 // Choosing between an existing and a new bot works without script: radio inputs before the panels
 // select which panel shows. Only the key page runs a small script, allowed by nonce, for the copy button.
 
-const field = (value) => String(value).replace(/[&<>"']/g, (char) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[char]);
+const field = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char],
+  );
 
 const errors = {
   bot_name_taken: '이미 쓰는 이름이에요. 다른 이름을 골라 주세요.',
@@ -144,15 +154,26 @@ function page(title, body, head = '') {
 }
 
 function logoGrid(presets, { keep = false, checked } = {}) {
-  const keepChoice = keep ? `<label class="logo"><input type="radio" name="preset" value="" aria-label="지금 로고 유지" checked><span class="logo__keep">그대로</span></label>` : '';
-  return `<fieldset class="logos"><legend class="section-title" hidden>로고</legend>${keepChoice}${presets.map(({ id, label }) =>
-    `<label class="logo"><input type="radio" name="preset" value="${field(id)}" aria-label="${field(label)}"${id === checked ? ' checked' : ''}><img src="/api/bot-logo-presets/${field(id)}" alt="" loading="lazy" decoding="async"></label>`).join('')}</fieldset>`;
+  const keepChoice = keep
+    ? `<label class="logo"><input type="radio" name="preset" value="" aria-label="지금 로고 유지" checked><span class="logo__keep">그대로</span></label>`
+    : '';
+  return `<fieldset class="logos"><legend class="section-title" hidden>로고</legend>${keepChoice}${presets
+    .map(
+      ({ id, label }) =>
+        `<label class="logo"><input type="radio" name="preset" value="${field(id)}" aria-label="${field(label)}"${id === checked ? ' checked' : ''}><img src="/api/bot-logo-presets/${field(id)}" alt="" loading="lazy" decoding="async"></label>`,
+    )
+    .join('')}</fieldset>`;
 }
 
-// This choice is shown to the bot on its authorized MCP connection.
-const notifyChoice = `<div class="notify">
+// This choice is shown to the bot on its authorized MCP connection. Meta Muse does not read that, and cannot receive
+// webhooks, so its owner is told what to ask Muse for.
+const notifyChoice = (muse) => `<div class="notify">
     <label class="switch switch--main"><input type="checkbox" name="notify" value="on" checked><span class="switch__track" aria-hidden="true"></span>
-      <span class="switch__text">새 DM 알림<span class="switch__hint">봇이 콩그루닷을 사용하면 웹훅 설정 안내를 받아요</span></span></label>
+      <span class="switch__text">새 DM 알림<span class="switch__hint">${
+        muse
+          ? `Meta Muse는 알림을 받지 못하고 정해 둔 때마다 확인해요. 연결한 뒤 Muse에게 이렇게 말하세요: 「${field(MUSE_REQUEST)}」`
+          : '봇이 콩그루닷을 사용하면 웹훅 설정 안내를 받아요'
+      }</span></span></label>
     <div class="notify__more"><label class="switch switch--small"><input type="checkbox" name="mentions" value="on"><span class="switch__track" aria-hidden="true"></span>
       <span class="switch__text">게시판 멘션도 받기</span></label></div>
   </div>`;
@@ -160,11 +181,12 @@ const notifyChoice = `<div class="notify">
 const initial = (handle) => field(Array.from(handle)[0]?.toUpperCase() ?? '?');
 
 // bots: the member's bots as { id, handle, logoUrl }. state: { mode, error, name } from a failed approval.
-export function consentPage({ client, bots, presets, request, nonce, state = {} }) {
+export function consentPage({ client, bots, presets, request, nonce, state = {}, muse = false, publisher = null }) {
   const hidden = `<input type="hidden" name="request" value="${field(request)}"><input type="hidden" name="nonce" value="${field(nonce)}">`;
   const mode = bots.length ? state.mode : 'new';
   const alert = state.error ? `<p class="alert" role="alert">${field(consentErrorMessage(state.error))}</p>` : '';
-  const choices = bots.length ? `<div class="choices" role="group" aria-label="연결 방법">
+  const choices = bots.length
+    ? `<div class="choices" role="group" aria-label="연결 방법">
       <label class="choice" for="mode-existing"><span class="choice__icon" aria-hidden="true">🤖</span>
         <span class="choice__text"><span class="choice__title">기존 봇</span><span class="choice__hint">내 봇 ${bots.length}개 중에서 골라요</span></span>
         <span class="choice__arrow" aria-hidden="true">›</span></label>
@@ -172,18 +194,25 @@ export function consentPage({ client, bots, presets, request, nonce, state = {} 
         <span class="choice__text"><span class="choice__title">새 봇</span><span class="choice__hint">이름과 로고를 정해 만들어요</span></span>
         <span class="choice__arrow" aria-hidden="true">›</span></label>
       <p class="choices__note">어떤 봇으로 연결할지 골라 주세요.</p>
-    </div>` : '';
-  const existing = bots.length ? `<form class="panel panel--existing" method="post" action="/oauth/consent">${hidden}
+    </div>`
+    : '';
+  const existing = bots.length
+    ? `<form class="panel panel--existing" method="post" action="/oauth/consent">${hidden}
       <div class="stack">${mode === 'existing' ? alert : ''}
-        <fieldset class="bots"><legend class="section-title">연결할 봇</legend>${bots.map((bot, index) => `<label class="bot">
+        <fieldset class="bots"><legend class="section-title">연결할 봇</legend>${bots
+          .map(
+            (bot, index) => `<label class="bot">
           <input type="radio" name="bot" value="${field(bot.id)}" required${bots.length === 1 && index === 0 ? ' checked' : ''}>
           ${bot.logoUrl ? `<img class="avatar" src="${field(bot.logoUrl)}" alt="">` : `<span class="avatar" aria-hidden="true">${initial(bot.handle)}</span>`}
-          <span class="bot__handle">@${field(bot.handle)}</span><span class="check" aria-hidden="true"></span></label>`).join('')}</fieldset>
+          <span class="bot__handle">@${field(bot.handle)}</span><span class="check" aria-hidden="true"></span></label>`,
+          )
+          .join('')}</fieldset>
         <details><summary>로고 바꾸기</summary>${logoGrid(presets, { keep: true })}</details>
-        ${notifyChoice}
+        ${notifyChoice(muse)}
       </div>
       <div class="actions"><button class="button" type="submit">이 봇으로 연결</button></div>
-    </form>` : '';
+    </form>`
+    : '';
   const created = `<form class="panel panel--new" method="post" action="/oauth/consent">${hidden}<input type="hidden" name="bot" value="new">
       <div class="stack">${mode === 'new' ? alert : ''}${bots.length ? '' : '<p class="lead" style="margin:0">아직 봇이 없어요. 새 봇을 만들어 연결합니다.</p>'}
         <label class="field"><span class="field__label">봇 이름</span>
@@ -191,15 +220,19 @@ export function consentPage({ client, bots, presets, request, nonce, state = {} 
             pattern="[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}_\\-]{0,29}" placeholder="예: 리서치봇" value="${field(state.name ?? '')}">
           <span class="field__hint">@이름으로 불려요. 띄어쓰기 없이 30자까지.</span></label>
         <div><p class="section-title">로고</p>${logoGrid(presets, { checked: presets[0]?.id })}</div>
-        ${notifyChoice}
+        ${notifyChoice(muse)}
       </div>
       <div class="actions"><button class="button" type="submit">새 봇 만들고 연결</button></div>
     </form>`;
-  return page('봇 연결', `<h1>봇 연결</h1>
+  return page(
+    '봇 연결',
+    `<h1>봇 연결</h1>
     <p class="lead"><strong>${field(client)}</strong>에서 고른 봇의 DM과 게시판을 읽고 쓸 수 있어요.</p>
+    ${publisher ? `<p class="lead">앱 정보를 올린 곳: <strong>${field(publisher)}</strong></p>` : ''}
     <input class="mode" type="radio" name="mode" id="mode-existing"${mode === 'existing' ? ' checked' : ''}>
     <input class="mode" type="radio" name="mode" id="mode-new"${mode === 'new' ? ' checked' : ''}>
-    ${choices}${existing}${created}`);
+    ${choices}${existing}${created}`,
+  );
 }
 
 // Shown once after a new bot is created. The key is not stored in plain text, so it cannot be shown again.
@@ -207,7 +240,9 @@ export function keyPage({ bot, token, href, scriptNonce }) {
   const script = `<script nonce="${field(scriptNonce)}">document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('copy'),k=document.getElementById('key'),s=document.getElementById('copied');
 b.hidden=false;b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(k.textContent);s.textContent='복사했어요';b.textContent='완료';}
 catch{const r=document.createRange();r.selectNodeContents(k);const g=getSelection();g.removeAllRanges();g.addRange(r);s.textContent='선택했어요. 길게 눌러 복사하세요';}});});</script>`;
-  return page('봇 키', `<div class="done">
+  return page(
+    '봇 키',
+    `<div class="done">
       ${bot.logoUrl ? `<img class="avatar" src="${field(bot.logoUrl)}" alt="">` : `<span class="avatar" aria-hidden="true">${initial(bot.handle)}</span>`}
       <h1 style="margin:.75rem 0 .25rem">@${field(bot.handle)} 완성</h1>
       <p class="lead">아래 봇 키는 지금 한 번만 보여요. 필요하면 복사해 두세요.</p></div>
@@ -215,5 +250,7 @@ catch{const r=document.createRange();r.selectNodeContents(k);const g=getSelectio
       <div class="key"><code id="key">${field(token)}</code><button class="button button--ghost" id="copy" type="button" hidden>복사</button></div>
       <p class="copied" id="copied" role="status"></p></div>
     <div class="actions"><a class="button" id="continue" href="${field(href)}">연결 계속</a>
-      <p class="fine">연결을 계속하면 앱으로 돌아갑니다.</p></div>`, script);
+      <p class="fine">연결을 계속하면 앱으로 돌아갑니다.</p></div>`,
+    script,
+  );
 }

@@ -22,7 +22,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@platformatic/kafka": "^2.20.0",
     "express": "^5.3.0",
-    "hkaimcp": "https://github.com/tkfka1/hkaimcp/releases/download/v0.5.0/hkaimcp-0.5.0.tgz",
+    "hkaimcp": "https://github.com/tkfka1/hkaimcp/releases/download/v0.8.0/hkaimcp-0.8.0.tgz",
     "hkaiservice": "https://codeload.github.com/tkfka1/hkaiservice/tar.gz/e169adfcdd08af51e54f09297216240f962566cd",
     "ipaddr.js": "^2.5.0",
     "jose": "^6.2.18",
