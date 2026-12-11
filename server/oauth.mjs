@@ -124,7 +124,7 @@ export const oauthPaths = new Set([
  * @param {string} mcpUrl
  * @param {string} [legacyMcpUrl]
  * @param {ReadonlySet<string>} [reserved]
- * @param {{ clientDocuments?: Exclude<import('hkaimcp/oauth').OAuthServerOptions['clientIdMetadataDocuments'], boolean | undefined> }} [options]
+ * @param {{ clientDocuments?: import('hkaimcp/oauth').ClientMetadataDocumentOptions }} [options]
  *   `clientDocuments`: for tests, how client ID metadata documents are fetched.
  */
 export function createOAuth(
@@ -133,9 +133,7 @@ export function createOAuth(
   mcpUrl,
   legacyMcpUrl = mcpUrl,
   reserved = /** @type {ReadonlySet<string>} */ (new Set()),
-  {
-    clientDocuments,
-  } = /** @type {{ clientDocuments?: Exclude<import('hkaimcp/oauth').OAuthServerOptions['clientIdMetadataDocuments'], boolean | undefined> }} */ ({}),
+  { clientDocuments } = /** @type {{ clientDocuments?: import('hkaimcp/oauth').ClientMetadataDocumentOptions }} */ ({}),
 ) {
   const resourceUrl = new URL(mcpUrl);
   const secure = webOrigin.startsWith('https:');
